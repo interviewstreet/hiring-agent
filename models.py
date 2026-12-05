@@ -423,6 +423,11 @@ class OpenAICompatibleProvider:
     Works for Ollama (/v1), Gemini (/v1beta/openai), OpenAI, Groq, OpenRouter,
     DeepSeek, LM Studio, vLLM, etc. via a configurable base_url. Adapts the
     response to the {"message": {"content": ...}} shape the evaluator expects.
+
+    If ollama_options is set, requests go to Ollama's native /api/chat
+    endpoint instead, because Ollama's OpenAI-compatible /v1 endpoint cannot
+    change runtime options such as num_ctx (it always loads the model with the
+    server's default context length).
     """
 
     def __init__(
@@ -431,11 +436,43 @@ class OpenAICompatibleProvider:
         api_key: Optional[str] = None,
         structured_output: str = "json_schema",
         extra_body: Optional[Dict[str, Any]] = None,
+        ollama_options: Optional[Dict[str, Any]] = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.structured_output = structured_output
         self.extra_body = extra_body or {}
+        self.ollama_options = ollama_options
+
+    def _ollama_native_request(
+        self,
+        model: str,
+        messages: List[Dict[str, str]],
+        options: Dict[str, Any],
+        kwargs: Dict[str, Any],
+    ) -> tuple:
+        """Build the URL and body for Ollama's native /api/chat endpoint."""
+        root = self.base_url
+        if root.endswith("/v1"):
+            root = root[: -len("/v1")]
+
+        runtime_options = dict(self.ollama_options)
+        for parameter in ("temperature", "top_p"):
+            if parameter in options:
+                runtime_options[parameter] = options[parameter]
+
+        body: Dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "stream": False,
+            "options": runtime_options,
+        }
+        if "format" in kwargs and self.structured_output == "json_schema":
+            body["format"] = kwargs["format"]
+        elif "format" in kwargs and self.structured_output == "json_object":
+            body["format"] = "json"
+        body.update(self.extra_body)
+        return f"{root}/api/chat", body
 
     def chat(
         self,
@@ -444,11 +481,11 @@ class OpenAICompatibleProvider:
         options: Dict[str, Any] = None,
         **kwargs,
     ) -> Dict[str, Any]:
-        import requests
-        import time
-        import random
-
         options = options or {}
+        if self.ollama_options is not None:
+            url, body = self._ollama_native_request(model, messages, options, kwargs)
+            return self._post_with_retries(url, body, native_ollama=True)
+
         body: Dict[str, Any] = {"model": model, "messages": messages, "stream": False}
         for parameter in ("temperature", "top_p", "reasoning_effort"):
             if parameter in options:
@@ -467,11 +504,20 @@ class OpenAICompatibleProvider:
 
         body.update(self.extra_body)
 
+        url = f"{self.base_url}/chat/completions"
+        return self._post_with_retries(url, body, native_ollama=False)
+
+    def _post_with_retries(
+        self, url: str, body: Dict[str, Any], native_ollama: bool
+    ) -> Dict[str, Any]:
+        """POST a chat request, retrying on rate limits and transient errors."""
+        import requests
+        import time
+        import random
+
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-
-        url = f"{self.base_url}/chat/completions"
 
         MAX_RETRIES = 5
         BASE_DELAY = 10.0  # seconds — base for exponential backoff
@@ -522,7 +568,10 @@ class OpenAICompatibleProvider:
                 ) from exc
             data = response.json()
             try:
-                content = data["choices"][0]["message"]["content"]
+                if native_ollama:
+                    content = data["message"]["content"]
+                else:
+                    content = data["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError):
                 raise ValueError(f"Unexpected response shape from {url}: {data}")
             return {"message": {"role": "assistant", "content": content}}

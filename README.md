@@ -338,7 +338,8 @@ role directory instead.
 ### Ollama
 
 - Set `DEFAULT_MODEL` to any pulled model listed in `providers.json`, for example `gemma4:latest`
-- Requests go through `models.OpenAICompatibleProvider` against Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`)
+- Requests go through `models.OpenAICompatibleProvider`. Because the Ollama provider sets `ollama_options` in `providers.json`, they are sent to Ollama's native `/api/chat` endpoint with those options (for example `num_ctx`). Ollama's OpenAI-compatible `/v1` endpoint cannot change the context length, so prompts there are limited to the server default (4096 tokens) and the evaluation step fails
+- Remove `ollama_options` to fall back to the `/v1` endpoint
 
 ### Gemini
 
