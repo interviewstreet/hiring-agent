@@ -33,7 +33,7 @@ MODEL_PARAMETERS = {
 def provider_for(model_name: str) -> dict:
     """Resolve provider config for a model.
 
-    Returns {base_url, api_key, structured_output, extra_body}.
+    Returns {base_url, api_key, structured_output, extra_body, ollama_options}.
     Raises ValueError if the model is unknown or its required key is unset.
     """
     for name, prov in _config["providers"].items():
@@ -55,6 +55,7 @@ def provider_for(model_name: str) -> dict:
             "api_key": api_key,
             "structured_output": prov.get("structured_output", "json_schema"),
             "extra_body": extra_body,
+            "ollama_options": prov.get("ollama_options"),
         }
 
     available = ", ".join(sorted(MODEL_PARAMETERS))
