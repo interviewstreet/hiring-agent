@@ -14,6 +14,9 @@ from prompt import DEFAULT_MODEL, MODEL_PARAMETERS
 from llm_utils import initialize_llm_provider, extract_json_from_response
 from config import DEVELOPMENT_MODE
 
+# Maximum times a request is retried after being rejected by the rate limit
+MAX_RATE_LIMIT_RETRIES = 2
+
 
 def _create_cache_filename(api_url: str, params: dict = None) -> str:
     url_parts = api_url.replace("https://api.github.com/", "").replace("/", "_")
@@ -26,7 +29,7 @@ def _create_cache_filename(api_url: str, params: dict = None) -> str:
     return filename
 
 
-def _fetch_github_api(api_url, params=None):
+def _fetch_github_api(api_url, params=None, _rate_limit_retries=0):
     headers = {}
     github_token = os.environ.get("GITHUB_TOKEN")
     if github_token:
@@ -60,6 +63,7 @@ def _fetch_github_api(api_url, params=None):
         f"{rate_limit_remaining}/{rate_limit_limit}. Reset at {rate_limit_reset}"
     )
 
+    slept_for_rate_limit = False
     if rate_limit_remaining is not None and rate_limit_limit is not None:
         remaining = int(rate_limit_remaining)
         limit = int(rate_limit_limit)
@@ -94,10 +98,22 @@ def _fetch_github_api(api_url, params=None):
                 )
                 time.sleep(wait_seconds)
                 print(f"✅ Rate limit should be reset now. Continuing...")
+                slept_for_rate_limit = True
         elif remaining < 100:
             logger.info(
                 f"ℹ️  GitHub API rate limit: {remaining}/{limit} requests remaining"
             )
+
+    if (
+        slept_for_rate_limit
+        and status_code in (403, 429)
+        and _rate_limit_retries < MAX_RATE_LIMIT_RETRIES
+    ):
+        logger.info(
+            f"Retrying request after rate-limit wait "
+            f"(attempt {_rate_limit_retries + 1}/{MAX_RATE_LIMIT_RETRIES})"
+        )
+        return _fetch_github_api(api_url, params, _rate_limit_retries + 1)
 
     data = response.json() if response.status_code == 200 else {}
 
