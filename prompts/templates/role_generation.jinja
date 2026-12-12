@@ -1,0 +1,64 @@
+Design a resume-scoring rubric for this position: {{ title }}
+
+## Level
+{% if seniority %}
+Target level: {{ seniority }}. {{ seniority_guidance }}
+Set the weights AND the high/medium/low criteria for this level. The same evidence should earn a lower band at a senior level than at a junior one.
+{% else %}
+No level was requested. If the title itself states a level, design for it. Otherwise stay level-neutral: do not mention years of experience or assume a junior or senior candidate.
+{% endif %}
+Judge level by demonstrated scope and ownership, never by age, graduation year, or years of experience alone.
+
+## Categories
+- Provide 4 to 6 categories. Their "max" values are integers of at least 5 and MUST add up to exactly 100.
+- Give the most weight to the core craft of this specific position, and make that category specific to it.
+- Include one category worth 10 to 20 for transferable foundations of the wider profession, such as general software engineering for a specialized engineering position. Credit these practices wherever they are shown, in specialist or other work. Do not exclude or require specialist work.
+- Respect the different legitimate ways people do this job. Put alternative paths in the same category as equal options; never give one path its own category. For example, an AI engineer may build on hosted models or train their own, and either should be able to reach "high".
+- Categories must not overlap: one piece of evidence should clearly belong to one category.
+- "key" is unique snake_case, "label" is a short readable name, "icon" is a single emoji.
+- Include open source only where it is a normal signal for the position, with a max of 10 or less.
+
+## Criteria for each category
+- "description": one sentence saying what the category measures and what it excludes.
+- "high", "medium" and "low": 1 to 4 short criteria each, describing evidence a resume could actually contain.
+- Name the concrete systems, decisions, deliverables and outcomes of this position. Avoid filler such as "strong skills" or "good experience".
+- Bands must differ in depth, ownership or impact, not just in adjectives. A medium criterion must not also satisfy high.
+- "low" means real but small, basic, or vaguely described work. Skills or tools that are only listed score 0, so never give them as a criterion.
+- The bands must leave no gap: any described work in the category, including projects and other non-production work, must fit one of them.
+{% if not seniority %}
+- Let substantial non-production projects reach "medium". Reserve "high" for depth, ownership or real use.
+{% endif %}
+- Ask for things a resume can state, such as "describes" or "reports". Do not ask for "documented" proof, and do not make every criterion depend on a metric.
+- Do not write point values or score ranges. They are added separately.
+
+## Bonus rules
+- Provide 2 to 4 rules for achievements that the categories do not already reward. A strong candidate at the target level should realistically earn at least one. Avoid near-impossible ones such as authoring an industry standard.
+- "points" lists one or two allowed values from 1 to 5. "description" says exactly what earns each value, and what does not qualify.
+
+## Never use
+- Name, gender, age, demographics, nationality, location, school or employer prestige, grades, or degree requirements
+- Penalties for missing public links, live demos, or open source work: much professional work is private
+- Curly braces anywhere in the text
+
+Set "position_title" to the properly capitalized title{% if seniority %}, including the level{% endif %}.
+
+Respond with ONLY a JSON object of this shape:
+
+{
+  "position_title": "string",
+  "categories": [
+    {
+      "key": "snake_case_key",
+      "label": "string",
+      "max": 30,
+      "icon": "emoji",
+      "description": "string",
+      "high": ["string"],
+      "medium": ["string"],
+      "low": ["string"]
+    }
+  ],
+  "bonus_rules": [
+    {"key": "snake_case_key", "label": "string", "points": [2, 4], "description": "string"}
+  ]
+}

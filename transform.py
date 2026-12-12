@@ -671,26 +671,28 @@ def transform_evaluation_response(
         csv_row["github_bio"] = ""
 
     # Extract evaluation scores (one pair of columns per role category)
-    category_keys = [c.key for c in role.categories] if role else []
+    # Weights come from role.json; the max returned by the model is ignored.
+    category_maxes = {c.key: c.max for c in role.categories} if role else {}
     if evaluation and hasattr(evaluation, "scores"):
         scores = evaluation.scores
         total_score = 0
         total_max = 0
-        for key in category_keys:
+        for key, category_max in category_maxes.items():
             cat = getattr(scores, key, None)
             if cat is None:
                 csv_row[f"{key}_score"] = "N/A"
                 csv_row[f"{key}_max"] = "N/A"
                 continue
-            csv_row[f"{key}_score"] = cat.score
-            csv_row[f"{key}_max"] = cat.max
-            total_score += cat.score
-            total_max += cat.max
+            category_score = min(cat.score, category_max)
+            csv_row[f"{key}_score"] = category_score
+            csv_row[f"{key}_max"] = category_max
+            total_score += category_score
+            total_max += category_max
 
         csv_row["total_score"] = total_score
         csv_row["total_max"] = total_max
     else:
-        for key in category_keys:
+        for key in category_maxes:
             csv_row[f"{key}_score"] = "N/A"
             csv_row[f"{key}_max"] = "N/A"
         csv_row["total_score"] = "N/A"

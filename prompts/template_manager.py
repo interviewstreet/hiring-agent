@@ -43,6 +43,7 @@ class TemplateManager:
             "awards": "awards.jinja",
             "system_message": "system_message.jinja",
             "github_project_selection": "github_project_selection.jinja",
+            "role_generation": "role_generation.jinja",
         }
 
         for section_name, filename in template_files.items():
