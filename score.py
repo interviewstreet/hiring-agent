@@ -28,7 +28,19 @@ from github import fetch_and_display_github_info
 from models import JSONResume, build_evaluation_model
 from typing import List, Optional, Dict
 from evaluator import ResumeEvaluator
-from roles import Role, load_role, list_available_roles, scaffold_role
+from roles import (
+    Role,
+    load_role,
+    list_available_roles,
+    normalize_role_name,
+    scaffold_role,
+)
+from role_generator import (
+    SENIORITY_LEVELS,
+    RubricGenerationError,
+    generate_rubric,
+    write_role,
+)
 from pathlib import Path
 from prompt import DEFAULT_MODEL, MODEL_PARAMETERS
 from transform import (
@@ -364,6 +376,38 @@ def main(pdf_path, role: Role):
     return score
 
 
+def init_role(title: str, seniority: Optional[str] = None, blank: bool = False):
+    """Create a role from a job title, or point to it if it already exists."""
+    name = normalize_role_name(title, seniority)
+    command = f"python score.py <pdf_path> --role {name}"
+
+    if name in list_available_roles():
+        print(f"✅ Role '{name}' already exists. Nothing was changed.")
+        print(f"   Use it with: {command}")
+        return
+
+    if blank:
+        role_dir = scaffold_role(name)
+        print(f"✅ Created blank role '{name}' at {role_dir}")
+        print("   Edit role.json, criteria.jinja and system_message.jinja, then run:")
+        print(f"   {command}")
+        return
+
+    print(f"Generating a rubric for '{name}' with {DEFAULT_MODEL}...")
+    role_dir = write_role(name, generate_rubric(title, seniority))
+    role = load_role(name)
+
+    print(f"\n✅ Created role '{name}' ({role.position_title}) at {role_dir}")
+    print("\nCategories:")
+    for category in role.categories:
+        print(f"  {category.icon} {category.label}: {category.max}")
+    print(f"\nBonus (up to {role.bonus_max} points):")
+    for rule in role.bonus_rules:
+        print(f"  {rule['label']}: {' or '.join(map(str, rule['points']))}")
+    print("\n⚠️  This rubric was written by a model. Review criteria.jinja before use.")
+    print(f"   Then run: {command}")
+
+
 if __name__ == "__main__":
     available_roles = list_available_roles()
     parser = argparse.ArgumentParser(
@@ -379,22 +423,34 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--init-role",
-        metavar="NAME",
-        help="Scaffold a new role directory under roles/ with basic template "
-        "files, then exit (does not score a resume).",
+        metavar="TITLE",
+        nargs="+",
+        help="Generate a rubric for a job title under roles/, then exit "
+        "(does not score a resume).",
+    )
+    parser.add_argument(
+        "--seniority",
+        choices=SENIORITY_LEVELS,
+        help="Level to target with --init-role. Default: level-neutral.",
+    )
+    parser.add_argument(
+        "--blank",
+        action="store_true",
+        help="With --init-role, create placeholder template files instead of "
+        "generating a rubric.",
     )
     args = parser.parse_args()
 
-    # Scaffold mode: create a new role and exit.
+    if (args.seniority or args.blank) and not args.init_role:
+        parser.error("--seniority and --blank can only be used with --init-role")
+
+    # Role creation mode: create a new role and exit.
     if args.init_role:
         try:
-            role_dir = scaffold_role(args.init_role)
-        except ValueError as e:
+            init_role(" ".join(args.init_role), args.seniority, args.blank)
+        except (ValueError, OSError, RubricGenerationError) as e:
             print(f"Error: {e}")
             exit(1)
-        print(f"✅ Created role '{args.init_role}' at {role_dir}")
-        print("   Edit role.json, criteria.jinja and system_message.jinja, then run:")
-        print(f"   python score.py <pdf_path> --role {args.init_role}")
         exit(0)
 
     # Scoring mode: both pdf_path and --role are required.

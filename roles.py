@@ -13,8 +13,10 @@ its own rubric.
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 import json
+import re
+import unicodedata
 
 ROLES_DIR = Path(__file__).parent / "roles"
 
@@ -49,6 +51,25 @@ def list_available_roles() -> List[str]:
     if not ROLES_DIR.is_dir():
         return []
     return sorted(p.name for p in ROLES_DIR.iterdir() if (p / "role.json").is_file())
+
+
+def normalize_role_name(title: str, seniority: Optional[str] = None) -> str:
+    """Turn a job title into a role directory name.
+
+    For example, "Backend Engineer" with "senior" gives
+    ``senior_backend_engineer``. Only ``[a-z0-9_]`` survives, so the result can
+    never point outside ``roles/``.
+    """
+    text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    text = text.lower().replace("++", "pp").replace("#", "sharp")
+    name = re.sub(r"[^a-z0-9]+", "_", text).strip("_")
+    if not name:
+        raise ValueError(f"'{title}' is not a usable role title")
+    if len(name) > 80:
+        raise ValueError("Role title is too long (maximum 80 characters)")
+    if seniority and seniority not in name.split("_"):
+        name = f"{seniority}_{name}"
+    return name
 
 
 # Scaffold contents for a freshly-created role. Placeholder categories keep the

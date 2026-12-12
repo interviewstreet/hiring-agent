@@ -280,17 +280,28 @@ roles/software_engineering_intern/
 `role.json` drives the scoring schema, the printed report, the CSV columns, and
 the score caps — so each role can score against its own categories and weights.
 
-To add a role, scaffold one with basic template files and then edit them:
+To add a role, generate a rubric from a job title. `--seniority` is optional and
+accepts `intern`, `junior`, `mid`, `senior` or `staff`; without it the rubric
+assumes no particular level.
 
 ```bash
-$ python score.py --init-role backend_engineer
-# edit roles/backend_engineer/{role.json,criteria.jinja,system_message.jinja}
-$ python score.py ./resume/sample.pdf --role backend_engineer
+$ python score.py --init-role "backend engineer"
+$ python score.py --init-role "backend engineer" --seniority senior
+# review roles/senior_backend_engineer/criteria.jinja, then:
+$ python score.py ./resume/sample.pdf --role senior_backend_engineer
 ```
 
-`--init-role` creates the role directory with placeholder categories and prompts
-(it only scaffolds; it does not score a resume). You can also copy an existing
-role directory instead.
+The model set in `DEFAULT_MODEL` proposes the categories, weights, criteria and
+bonus rules. Python validates them and writes the role files from fixed
+templates. An invalid rubric is retried once; if it is still invalid, nothing is
+written. Existing roles are never overwritten.
+
+Always review a generated rubric before using it. Generating the same title again
+can produce different categories and weights, so score every candidate for a
+position against the same saved role.
+
+To write the rubric yourself, add `--blank` to create placeholder files without
+calling a model, or copy an existing role directory.
 
 ---
 
@@ -315,12 +326,14 @@ role directory instead.
 │       ├── education.jinja
 │       ├── github_project_selection.jinja
 │       ├── projects.jinja
+│       ├── role_generation.jinja
 │       ├── skills.jinja
 │       ├── system_message.jinja
 │       └── work.jinja
 ├── providers.json
 ├── pymupdf_rag.py
 ├── requirements.txt
+├── role_generator.py
 ├── roles.py
 ├── roles/
 │   └── software_engineering_intern/
