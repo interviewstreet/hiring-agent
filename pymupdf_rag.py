@@ -466,8 +466,10 @@ def to_markdown(
         overlapping_links = []
         for link in links:
             hot = link["from"]  # the hot area of the link
-            # Check if the link area intersects with the span bbox
-            if bbox.intersects(hot):
+            # Require a real vertical overlap: a link's hot area can graze the
+            # line below it, and a touch alone would swap that line for the link.
+            inter = pymupdf.Rect(bbox) & hot
+            if not inter.is_empty and inter.height >= 0.5 * bbox.height:
                 overlapping_links.append(link)
 
         if not overlapping_links:
