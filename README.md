@@ -139,22 +139,55 @@ Hiring Agent parses a resume PDF to Markdown, extracts sectioned JSON using a lo
     Install from the [official site](https://ollama.com/), then run `ollama serve`.
   - **Google Gemini** if you have an API key, get it from [here](https://aistudio.google.com/api-keys).
 
+
 ### Quick setup with pip
 
+Clone the repository:
+
 ```bash
-$ git clone https://github.com/interviewstreet/hiring-agent
-$ cd hiring-agent
-
-$ python -m venv .venv
-# Linux or macOS
-$ source .venv/bin/activate
-# Windows
-# .venv\Scripts\activate
-
-$ pip install -r requirements.txt
+git clone https://github.com/interviewstreet/hiring-agent
+cd hiring-agent
 ```
 
+Create and activate a virtual environment using the instructions
+for your operating system and terminal.
+
+**Linux or macOS**
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+**Windows (PowerShell)**
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+**Windows (Command Prompt)**
+
+```cmd
+py -3.11 -m venv .venv
+.venv\Scripts\activate.bat
+python -m pip install -r requirements.txt
+```
+
+If PowerShell blocks script execution, you can use the virtual
+environment's Python interpreter directly without activating it:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+When using this approach, replace `python` in subsequent commands
+with `.\.venv\Scripts\python.exe`.
+
 ### Ollama Models
+
 
 Pull the model you want to use. For example:
 
@@ -176,11 +209,29 @@ $ ollama pull gemma3:1b
 
 ## Configuration
 
-Copy the template and set your environment variables.
+Copy the environment template using the command for your
+operating system and terminal, then set your environment variables.
+
+**Linux or macOS**
 
 ```bash
-$ cp .env.example .env
+cp .env.example .env
 ```
+
+**Windows (PowerShell)**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**Windows (Command Prompt)**
+
+```cmd
+copy .env.example .env
+```
+
+If a `.env` file already exists, update it instead of
+overwriting your existing configuration.
 
 **Environment variables**
 
