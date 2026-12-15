@@ -1,3 +1,5 @@
+import csv
+import os
 from typing import Dict, List, Optional
 import pdb
 from models import JSONResume
@@ -512,17 +514,29 @@ def transform_evaluation_response(
 
     csv_row["file_name"] = file_name
 
+    # Emit the basics columns on every row: a resume whose basics section failed
+    # to parse used to skip them, so its row was appended under the existing
+    # header one column short and every later value shifted left.
+    csv_row["name"] = ""
+    csv_row["email"] = ""
+    csv_row["phone"] = ""
+    csv_row["location"] = ""
+    csv_row["summary"] = ""
+    for prefix in ["github", "linkedin", "twitter", "dev", "behance"]:
+        csv_row[f"{prefix}_url"] = ""
+        csv_row[f"{prefix}_username"] = ""
+
     # Extract basic information from resume_data
     if resume_data and hasattr(resume_data, "basics") and resume_data.basics:
         basics = resume_data.basics
         csv_row["name"] = basics.name if basics.name else ""
         csv_row["email"] = basics.email if basics.email else ""
         csv_row["phone"] = basics.phone if basics.phone else ""
-        csv_row["location"] = (
-            f"{basics.location.city}, {basics.location.region}"
-            if basics.location
-            else ""
-        )
+        if basics.location:
+            # Join only the parts that were actually extracted; a location with
+            # just a countryCode used to render as "None, None".
+            location_parts = [basics.location.city, basics.location.region]
+            csv_row["location"] = ", ".join(part for part in location_parts if part)
         csv_row["summary"] = basics.summary if basics.summary else ""
 
         # Extract all profile information
@@ -544,9 +558,6 @@ def transform_evaluation_response(
                 csv_row["github_username"] = (
                     github_profile.username if github_profile.username else ""
                 )
-            else:
-                csv_row["github_url"] = ""
-                csv_row["github_username"] = ""
 
             # Add LinkedIn profile columns
             if linkedin_profile:
@@ -554,9 +565,6 @@ def transform_evaluation_response(
                 csv_row["linkedin_username"] = (
                     linkedin_profile.username if linkedin_profile.username else ""
                 )
-            else:
-                csv_row["linkedin_url"] = ""
-                csv_row["linkedin_username"] = ""
 
             # Add Twitter/X profile columns
             if twitter_profile:
@@ -564,9 +572,6 @@ def transform_evaluation_response(
                 csv_row["twitter_username"] = (
                     twitter_profile.username if twitter_profile.username else ""
                 )
-            else:
-                csv_row["twitter_url"] = ""
-                csv_row["twitter_username"] = ""
 
             # Add DEV Community profile columns
             if dev_profile:
@@ -574,9 +579,6 @@ def transform_evaluation_response(
                 csv_row["dev_username"] = (
                     dev_profile.username if dev_profile.username else ""
                 )
-            else:
-                csv_row["dev_url"] = ""
-                csv_row["dev_username"] = ""
 
             # Add Behance profile columns
             if behance_profile:
@@ -584,14 +586,6 @@ def transform_evaluation_response(
                 csv_row["behance_username"] = (
                     behance_profile.username if behance_profile.username else ""
                 )
-            else:
-                csv_row["behance_url"] = ""
-                csv_row["behance_username"] = ""
-        else:
-            # Initialize empty profile columns
-            for prefix in ["github", "linkedin", "twitter", "dev", "behance"]:
-                csv_row[f"{prefix}_url"] = ""
-                csv_row[f"{prefix}_username"] = ""
 
     # Extract work experience summary
     if resume_data and hasattr(resume_data, "work") and resume_data.work:
@@ -723,6 +717,27 @@ def transform_evaluation_response(
         csv_row["areas_for_improvement"] = ""
 
     return csv_row
+
+
+def write_evaluation_row(csv_path: str, csv_row: Dict) -> None:
+    """Append one evaluation row using the column order the file already has.
+
+    Taking the order from the row about to be written shifts values into the
+    wrong columns as soon as two rows disagree about a key.
+    """
+    file_exists = os.path.exists(csv_path)
+    fieldnames = list(csv_row.keys())
+    if file_exists:
+        with open(csv_path, newline="", encoding="utf-8") as existing:
+            header = next(csv.reader(existing), None)
+        if header:
+            fieldnames = header
+
+    with open(csv_path, "a", newline="", encoding="utf-8") as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames, restval="")
+        if not file_exists:
+            writer.writeheader()
+        writer.writerow(csv_row)
 
 
 def convert_json_resume_to_text(resume_data: JSONResume) -> str:

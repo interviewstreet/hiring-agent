@@ -13,7 +13,6 @@ if sys.platform == "win32":
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 import logging
-import csv
 
 if sys.platform == "win32":
     if hasattr(sys.stdout, "reconfigure"):
@@ -36,6 +35,7 @@ from transform import (
     convert_json_resume_to_text,
     convert_github_data_to_text,
     convert_blog_data_to_text,
+    write_evaluation_row,
 )
 from config import DEVELOPMENT_MODE
 
@@ -346,18 +346,7 @@ def main(pdf_path, role: Role):
 
         # Write CSV row to a role-specific file, since each role's columns differ.
         csv_path = f"resume_evaluations_{role.name}.csv"
-        file_exists = os.path.exists(csv_path)
-
-        with open(csv_path, "a", newline="", encoding="utf-8") as csvfile:
-            fieldnames = list(csv_row.keys())
-            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-
-            # Write headers if file doesn't exist
-            if not file_exists:
-                writer.writeheader()
-
-            # Write the row
-            writer.writerow(csv_row)
+        write_evaluation_row(csv_path, csv_row)
 
     return score
 
