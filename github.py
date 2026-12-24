@@ -13,6 +13,50 @@ from prompts.template_manager import TemplateManager
 from prompt import DEFAULT_MODEL, MODEL_PARAMETERS
 from llm_utils import initialize_llm_provider, extract_json_from_response
 from config import DEVELOPMENT_MODE
+from oss_signals import (
+    build_oss_evidence,
+    normalize_graphql_prs,
+    normalize_rest_search_items,
+)
+
+MAX_EXTERNAL_REPO_LOOKUPS = 10
+
+_EXTERNAL_CONTRIBUTIONS_GRAPHQL = """
+query($login: String!) {
+  user(login: $login) {
+    pullRequests(
+      states: MERGED
+      first: 100
+      orderBy: { field: UPDATED_AT, direction: DESC }
+    ) {
+      totalCount
+      nodes {
+        number
+        title
+        url
+        mergedAt
+        additions
+        deletions
+        changedFiles
+        repository {
+          nameWithOwner
+          owner { login }
+          stargazerCount
+          forkCount
+          description
+          isFork
+          isArchived
+          primaryLanguage { name }
+          licenseInfo { spdxId }
+        }
+      }
+    }
+    contributionsCollection {
+      totalPullRequestReviewContributions
+    }
+  }
+}
+"""
 
 
 def _create_cache_filename(api_url: str, params: dict = None) -> str:
@@ -235,8 +279,9 @@ def fetch_all_github_repos(github_url: str, max_repos: int = 100) -> List[Dict]:
                     continue
 
                 repo_name = repo.get("name")
+                repo_owner = (repo.get("owner") or {}).get("login") or username
 
-                contributors_data = fetch_repo_contributors(username, repo_name)
+                contributors_data = fetch_repo_contributors(repo_owner, repo_name)
                 contributor_count = len(contributors_data)
 
                 user_contributions, total_contributions = fetch_contributions_count(
@@ -460,6 +505,152 @@ def generate_projects_json(
         return projects_data
 
 
+def _fetch_external_contributions_graphql(username: str) -> Optional[Dict]:
+    """Fetch external merged PRs with diff stats and PR reviews in 1 GraphQL call."""
+    github_token = os.environ.get("GITHUB_TOKEN")
+    if not github_token:
+        return None
+
+    cache_filename = f"cache/gh_graphql_ext_{username.lower()}.json"
+    if DEVELOPMENT_MODE and os.path.exists(cache_filename):
+        try:
+            cached = json.loads(Path(cache_filename).read_text(encoding="utf-8"))
+            if isinstance(cached, dict) and cached.get("source") == "graphql":
+                return cached
+        except Exception as e:
+            logger.warning(f"Ignoring invalid GraphQL cache {cache_filename}: {e}")
+
+    try:
+        response = requests.post(
+            "https://api.github.com/graphql",
+            headers={
+                "Authorization": f"bearer {github_token}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "query": _EXTERNAL_CONTRIBUTIONS_GRAPHQL,
+                "variables": {"login": username},
+            },
+            timeout=15,
+        )
+        if response.status_code != 200:
+            logger.warning(
+                f"GraphQL external contributions failed ({response.status_code}); "
+                "falling back to REST search."
+            )
+            return None
+
+        payload = response.json()
+        if payload.get("errors"):
+            logger.warning(
+                f"GraphQL returned errors ({payload['errors']}); "
+                "falling back to REST search."
+            )
+            return None
+
+        user_node = (payload.get("data") or {}).get("user") or {}
+        pr_conn = user_node.get("pullRequests") or {}
+        review_count = (user_node.get("contributionsCollection") or {}).get(
+            "totalPullRequestReviewContributions", 0
+        )
+
+        normalized_prs, repo_metadata = normalize_graphql_prs(pr_conn.get("nodes", []))
+        evidence = build_oss_evidence(
+            username=username,
+            merged_prs=normalized_prs,
+            repo_metadata=repo_metadata,
+            source="graphql",
+            pr_review_count=review_count,
+            total_reported_merged_prs=pr_conn.get("totalCount"),
+        )
+
+        if DEVELOPMENT_MODE:
+            os.makedirs("cache", exist_ok=True)
+            Path(cache_filename).write_text(
+                json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+        return evidence
+    except Exception as e:
+        logger.warning(f"GraphQL external contributions error: {e}")
+        return None
+
+
+def _fetch_external_contributions_rest(username: str) -> Dict:
+    """Fallback using unauthenticated REST Search + bounded repo metadata lookups."""
+    search_url = "https://api.github.com/search/issues"
+    params = {
+        "q": f"author:{username} type:pr is:merged",
+        "sort": "updated",
+        "per_page": 100,
+    }
+    status_code, data = _fetch_github_api(search_url, params=params)
+    if status_code != 200 or not isinstance(data, dict):
+        return build_oss_evidence(
+            username=username, merged_prs=[], source="rest_search"
+        )
+
+    normalized_prs = normalize_rest_search_items(data.get("items", []))
+    username_lower = username.lower()
+
+    # Prioritize distinct external repos with the most merged PRs for metadata
+    # lookup while staying well within unauthenticated GitHub rate limits.
+    repo_counts: Dict[str, int] = {}
+    for pr in normalized_prs:
+        if pr["owner"].lower() == username_lower:
+            continue
+        repo_counts[pr["repo"]] = repo_counts.get(pr["repo"], 0) + 1
+
+    top_repos = sorted(repo_counts.items(), key=lambda item: item[1], reverse=True)[
+        :MAX_EXTERNAL_REPO_LOOKUPS
+    ]
+
+    repo_metadata: Dict[str, Dict] = {}
+    for repo_name, _ in top_repos:
+        meta_url = f"https://api.github.com/repos/{repo_name}"
+        meta_status, meta_data = _fetch_github_api(meta_url)
+        if meta_status == 200 and isinstance(meta_data, dict):
+            repo_metadata[repo_name] = {
+                "stars": meta_data.get("stargazers_count", 0),
+                "forks": meta_data.get("forks_count", 0),
+                "language": meta_data.get("language"),
+                "description": meta_data.get("description"),
+                "license": (meta_data.get("license") or {}).get("spdx_id"),
+                "is_fork": meta_data.get("fork", False),
+                "is_archived": meta_data.get("archived", False),
+            }
+        elif meta_status == 403:
+            logger.warning(
+                "GitHub REST rate limit reached while fetching external repo metadata; "
+                "continuing with collected evidence."
+            )
+            break
+
+    return build_oss_evidence(
+        username=username,
+        merged_prs=normalized_prs,
+        repo_metadata=repo_metadata,
+        source="rest_search",
+        total_reported_merged_prs=data.get("total_count"),
+    )
+
+
+def fetch_external_contributions(github_url: str) -> Dict:
+    """Fetch anti-gaming, impact-weighted external open source contributions.
+
+    Uses a single GitHub GraphQL query when GITHUB_TOKEN is set (diff stats +
+    PR reviews in O(1) requests) and falls back cleanly to REST Search.
+    """
+    username = extract_github_username(github_url)
+    if not username:
+        return build_oss_evidence(username="", merged_prs=[], source="unavailable")
+
+    graphql_result = _fetch_external_contributions_graphql(username)
+    if graphql_result is not None:
+        return graphql_result
+
+    return _fetch_external_contributions_rest(username)
+
+
 def fetch_and_display_github_info(
     github_url: str, position_title: str = "software engineering position"
 ) -> Dict:
@@ -475,6 +666,15 @@ def fetch_and_display_github_info(
     if not projects:
         print("\n❌ No repositories found or failed to fetch repository details.")
 
+    print("🌐 Analyzing external merged PR contributions...")
+    external_contributions = fetch_external_contributions(github_url)
+    print(
+        f"✅ External OSS: {external_contributions['total_external_merged_prs']} "
+        f"merged PR(s) across {external_contributions['unique_external_repos']} "
+        f"external repo(s) | signal index: {external_contributions['signal_index']}/100 "
+        f"({external_contributions['evidence_tier']})"
+    )
+
     profile_json = generate_profile_json(github_profile)
     projects_json = generate_projects_json(projects, position_title=position_title)
 
@@ -482,6 +682,7 @@ def fetch_and_display_github_info(
         "profile": profile_json,
         "projects": projects_json,
         "total_projects": len(projects_json),
+        "external_contributions": external_contributions,
     }
 
     return result
