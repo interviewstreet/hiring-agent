@@ -895,12 +895,85 @@ def convert_github_data_to_text(github_data: dict) -> str:
             github_text += f"{i}. {project.get('name', 'N/A')}\n"
             github_text += f"   Description: {project.get('description', 'N/A')}\n"
             github_text += f"   URL: {project.get('github_url', 'N/A')}\n"
+            if project.get("project_type"):
+                github_text += f"   Project Type: {project.get('project_type')}\n"
+            if project.get("contributor_count") is not None:
+                github_text += f"   Contributors: {project.get('contributor_count')}\n"
+            if project.get("author_commit_count") is not None:
+                github_text += (
+                    f"   Author Commits: {project.get('author_commit_count')}\n"
+                )
             if "github_details" in project:
                 details = project["github_details"]
                 github_text += f"   Stars: {details.get('stars', 'N/A')}\n"
                 github_text += f"   Forks: {details.get('forks', 'N/A')}\n"
                 github_text += f"   Language: {details.get('language', 'N/A')}\n"
             github_text += "\n"
+
+    ext = github_data.get("external_contributions")
+    if isinstance(ext, dict) and ext.get("total_external_merged_prs", 0) > 0:
+        impact = ext.get("impact_breakdown") or {}
+        github_text += "\nExternal Open Source Contributions (Merged PRs):\n"
+        github_text += f"- Source: {ext.get('source', 'N/A')}\n"
+        github_text += (
+            f"- Total External Merged PRs: {ext.get('total_external_merged_prs', 0)} "
+            f"(across {ext.get('unique_external_repos', 0)} external repos; "
+            f"{ext.get('self_repo_merged_prs_excluded', 0)} self-repo PRs excluded)\n"
+        )
+        github_text += (
+            f"- Impact Breakdown: {impact.get('substantive', 0)} substantive, "
+            f"{impact.get('standard', 0)} standard, "
+            f"{impact.get('minor', 0)} minor/docs\n"
+        )
+        github_text += (
+            f"- Established Repos (100+ stars): "
+            f"{ext.get('established_repos_100_plus_stars', 0)} | "
+            f"High-Impact Repos (1000+ stars): "
+            f"{ext.get('high_impact_repos_1000_plus_stars', 0)}\n"
+        )
+        github_text += (
+            f"- Top-Repo Share (concentration): {ext.get('top_repo_share', 0.0):.0%}\n"
+        )
+        if ext.get("pr_review_count", 0) > 0:
+            github_text += (
+                f"- External PR Reviews Submitted: {ext.get('pr_review_count')}\n"
+            )
+        github_text += (
+            f"- Deterministic OSS Signal Index: {ext.get('signal_index', 0.0)}/100 "
+            f"(tier: {ext.get('evidence_tier', 'none')})\n"
+        )
+        repos = ext.get("repositories") or []
+        if repos:
+            github_text += "- Top External Repositories:\n"
+            for repo in repos:
+                meta_note = (
+                    f"{repo.get('stars', 0)} stars, {repo.get('forks', 0)} forks"
+                    if repo.get("metadata_fetched")
+                    else "repo metadata unavailable"
+                )
+                lang = repo.get("language") or "N/A"
+                github_text += (
+                    f"  * {repo.get('repo')} ({meta_note}, {lang}) — "
+                    f"{repo.get('merged_pr_count', 0)} merged PR(s) "
+                    f"({repo.get('substantive_pr_count', 0)} substantive), "
+                    f"impact_score={repo.get('impact_score', 0.0)}\n"
+                )
+                for pr in repo.get("sample_prs") or []:
+                    diff_note = ""
+                    if (
+                        pr.get("additions") is not None
+                        and pr.get("deletions") is not None
+                    ):
+                        diff_note = (
+                            f" [+{pr['additions']}/-{pr['deletions']}, "
+                            f"{pr.get('changed_files', 0)} files]"
+                        )
+                    github_text += (
+                        f"      - [{pr.get('impact', 'standard')}] "
+                        f"#{pr.get('number')}: {pr.get('title')}{diff_note} "
+                        f"({pr.get('url')})\n"
+                    )
+        github_text += "\n"
 
     return github_text
 
