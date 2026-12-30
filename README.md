@@ -292,6 +292,37 @@ $ python score.py ./resume/sample.pdf --role backend_engineer
 (it only scaffolds; it does not score a resume). You can also copy an existing
 role directory instead.
 
+### Check a role against current postings
+
+Start with the job description for the role you are filling. If you want
+examples to compare, run this from the project environment. It lists up to
+five original postings from the free daily US feed of The [Jobs API](https://thejobsapi.com/).
+It needs no key and sends only a title query and result limit.
+
+```python
+import requests
+
+response = requests.get(
+    "https://api.thejobsapi.com/v1/demo/jobs",
+    params={"title": "engineer", "limit": 5},
+    timeout=15,
+)
+response.raise_for_status()
+jobs = response.json()["jobs"]
+if not jobs:
+    print("No matches in today's feed. Try a broader title.")
+for job in jobs:
+    print(f"{job['title']} — {job['organization']}\n{job['url']}")
+```
+
+Open a posting that matches the work and seniority you need. For example,
+if your backend role involves maintaining production APIs, replace a vague
+criterion like “knows APIs” in `criteria.jinja` with “Describe an API change
+the candidate shipped and how they verified compatibility with existing
+clients.” Keep the category key and maximum consistent with `role.json`.
+A tool mentioned in another company's posting needn't become a requirement
+for yours.
+
 ---
 
 ## Directory layout
