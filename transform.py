@@ -807,6 +807,19 @@ def convert_json_resume_to_text(resume_data: JSONResume) -> str:
                 text_parts.append(f"   Period: {project.startDate} - {project.endDate}")
             if project.description:
                 text_parts.append(f"   Description: {project.description}")
+            seen = set()
+            for label, values in (
+                ("Technologies", project.technologies),
+                ("Skills", project.skills),
+            ):
+                distinct = []
+                for value in values or []:
+                    value = value.strip()
+                    if value and value.casefold() not in seen:
+                        distinct.append(value)
+                        seen.add(value.casefold())
+                if distinct:
+                    text_parts.append(f"   {label}: {', '.join(distinct)}")
             if project.url:
                 text_parts.append(f"   URL: {project.url}")
             if project.highlights:
