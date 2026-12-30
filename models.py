@@ -522,7 +522,17 @@ class OpenAICompatibleProvider:
                 ) from exc
             data = response.json()
             try:
-                content = data["choices"][0]["message"]["content"]
+                choice = data["choices"][0]
+                content = choice["message"]["content"]
             except (KeyError, IndexError, TypeError):
                 raise ValueError(f"Unexpected response shape from {url}: {data}")
+            reason = choice.get("finish_reason")
+            if reason == "length":
+                raise ValueError(f"Response truncated by {url} (finish_reason=length)")
+            if (
+                reason == "content_filter"
+                or not isinstance(content, str)
+                or not content.strip()
+            ):
+                raise ValueError(f"No usable text from {url} (finish_reason={reason})")
             return {"message": {"role": "assistant", "content": content}}
