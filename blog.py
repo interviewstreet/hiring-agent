@@ -21,13 +21,8 @@ def extract_username(url: str, platform: str) -> Optional[str]:
             return match.group(1)
         return None
     elif platform == "hashnode":
-        match = re.search(r"hashnode\.com/@([^/]+)", url)
-        if match:
-            return match.group(1)
         match = re.search(r"([^/]+)\.hashnode\.dev", url)
-        if match:
-            return match.group(1)
-        return None
+        return match.group(1) if match else None
     return None
 
 
@@ -87,7 +82,8 @@ def identify_platform(url: str) -> Optional[str]:
         return "dev.to"
     if "medium.com" in url:
         return "medium"
-    if "hashnode.com" in url or "hashnode.dev" in url:
+    # hashnode.com/@user pages have no public feed, only the blog subdomain does
+    if "hashnode.dev" in url:
         return "hashnode"
     return None
 
@@ -113,10 +109,7 @@ def fetch_and_display_blog_info(url: str) -> Dict:
         blogs = fetch_rss_blogs(f"https://medium.com/feed/@{username}")
     elif platform == "hashnode":
         # Hashnode feed
-        if "hashnode.dev" in url:
-            blogs = fetch_rss_blogs(f"https://{username}.hashnode.dev/rss.xml")
-        else:
-            blogs = fetch_rss_blogs(f"https://hashnode.com/@{username}/rss")
+        blogs = fetch_rss_blogs(f"https://{username}.hashnode.dev/rss.xml")
 
     if not blogs:
         print(f"❌ No articles found on {platform} for {username}")

@@ -350,7 +350,6 @@ def main(pdf_path, role: Role):
                 if p.url and (
                     "medium.com" in p.url.lower()
                     or "dev.to" in p.url.lower()
-                    or "hashnode.com" in p.url.lower()
                     or "hashnode.dev" in p.url.lower()
                 ):
                     blog_profile = p
